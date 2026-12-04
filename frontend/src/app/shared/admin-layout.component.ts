@@ -1,8 +1,9 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter } from 'rxjs';
-import { ApiService } from '../core/api.service';
+import { filter, fromEvent, interval, merge } from 'rxjs';
 import { AuthService } from '../core/auth.service';
+import { PendientesService } from '../core/pendientes.service';
 import { PinModalComponent } from './pin-modal.component';
 
 @Component({
@@ -215,7 +216,6 @@ import { PinModalComponent } from './pin-modal.component';
   `,
 })
 export class AdminLayoutComponent implements OnInit {
-  porAnularCount = signal(0);
   rutaActual = signal('');
   pidiendoPin = signal(false);
   menuMovilAbierto = signal(false);
@@ -223,10 +223,11 @@ export class AdminLayoutComponent implements OnInit {
 
   private readonly rutasGestion = ['/admin/anulaciones', '/admin/menu', '/admin/equipo'];
   enGestion = computed(() => this.rutasGestion.includes(this.rutaActual()));
+  private pendientes = inject(PendientesService);
+  porAnularCount = this.pendientes.porAnularCount;
 
   constructor(
     public auth: AuthService,
-    private api: ApiService,
     private router: Router
   ) {
     this.rutaActual.set(this.router.url);
@@ -244,17 +245,29 @@ export class AdminLayoutComponent implements OnInit {
         }
         this.cargarPendientes();
       });
+
+    // Las solicitudes de los vendedores llegan desde otros dispositivos: se consulta
+    // periódicamente y también al volver a la pestaña, para que el contador no quede atrasado.
+    merge(
+      interval(AdminLayoutComponent.INTERVALO_PENDIENTES),
+      fromEvent(document, 'visibilitychange').pipe(filter(() => document.visibilityState === 'visible'))
+    )
+      .pipe(
+        filter(() => document.visibilityState === 'visible'),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.cargarPendientes());
   }
 
   ngOnInit() {
     this.cargarPendientes();
   }
 
+  /** Cada cuánto se consulta si hay nuevas solicitudes de anulación (ms). */
+  private static readonly INTERVALO_PENDIENTES = 15000;
+
   cargarPendientes() {
-    this.api.getVentasPorAnular().subscribe({
-      next: (list) => this.porAnularCount.set(list.length),
-      error: () => {},
-    });
+    this.pendientes.refrescar();
   }
 
   /** Abre el submenú Gestión (pidiendo el PIN si está bloqueado) o lo cierra. */
