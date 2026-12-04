@@ -119,4 +119,12 @@ export class ApiService {
   darDeBajaUsuario(id: number) {
     return this.http.patch<UsuarioEquipo>(`${API_URL}/usuarios/${id}/dar-de-baja/`, {});
   }
+
+  cambiarPin(data: { password_actual: string; pin_nuevo: string }) {
+    return this.http.post<{ detail: string }>(`${API_URL}/auth/cambiar-pin/`, data);
+  }
+
+  cambiarPassword(data: { password_actual: string; password_nueva: string }) {
+    return this.http.post<{ detail: string }>(`${API_URL}/auth/cambiar-password/`, data);
+  }
 }
