@@ -1,7 +1,11 @@
 import { Component, OnInit, signal } from '@angular/core';
+import { Observable } from 'rxjs';
 import { ApiService } from '../core/api.service';
+import { PendientesService } from '../core/pendientes.service';
 import { ClpPipe } from '../core/clp.pipe';
 import { Venta } from '../core/models';
+
+type AccionAnulacion = { tipo: 'confirmar' | 'rechazar'; venta: Venta };
 
 @Component({
   selector: 'app-revision-anulaciones',
@@ -43,7 +47,7 @@ import { Venta } from '../core/models';
               <button
                 type="button"
                 class="btn btn-vf-outline px-3"
-                (click)="rechazar(v)"
+                (click)="abrir(v, 'rechazar')"
               >
                 Rechazar
               </button>
@@ -51,7 +55,7 @@ import { Venta } from '../core/models';
                 type="button"
                 class="btn btn-danger px-3 fw-semibold"
                 style="min-height: 44px; border-radius: 10px;"
-                (click)="ventaAConfirmar.set(v)"
+                (click)="abrir(v, 'confirmar')"
               >
                 Confirmar anulación
               </button>
@@ -61,19 +65,44 @@ import { Venta } from '../core/models';
       </div>
     }
 
-    @if (ventaAConfirmar()) {
+    @if (accion(); as a) {
       <div class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3">
-        <div class="bg-white rounded-4 p-4 shadow-lg w-100" style="max-width: 400px;">
-          <h5 class="fw-bold mb-2">¿Confirmar anulación de {{ ventaAConfirmar()!.numero }}?</h5>
-          <p class="text-muted small mb-4">
-            Esta acción no se puede deshacer. La venta quedará excluida de los totales pero visible en el historial como "Anulada".
-          </p>
+        <div class="bg-white rounded-4 p-4 shadow-lg w-100" style="max-width: 400px;" role="dialog" aria-modal="true">
+          @if (a.tipo === 'confirmar') {
+            <h5 class="fw-bold mb-2">¿Confirmar anulación de {{ a.venta.numero }}?</h5>
+            <p class="text-muted small mb-3">
+              Esta acción no se puede deshacer. La venta quedará excluida de los totales pero visible en el historial como "Anulada".
+            </p>
+          } @else {
+            <h5 class="fw-bold mb-2">¿Rechazar anulación de {{ a.venta.numero }}?</h5>
+            <p class="text-muted small mb-3">
+              La venta volverá a quedar "Vigente" y seguirá contando en los totales. Si el vendedor necesita anularla, deberá solicitarlo de nuevo.
+            </p>
+          }
+          <div class="bg-light rounded-3 p-2 small mb-4">
+            <div class="fw-semibold">{{ a.venta.resumen_productos }} · {{ a.venta.total | clp }}</div>
+            <div class="text-muted">{{ a.venta.vendedor_nombre }} · Motivo: {{ a.venta.motivo_solicitud || 'Sin motivo' }}</div>
+          </div>
+          @if (error()) {
+            <div class="alert alert-danger small py-2">{{ error() }}</div>
+          }
           <div class="d-flex gap-2">
-            <button type="button" class="btn btn-vf-outline flex-fill" (click)="ventaAConfirmar.set(null)">
+            <button type="button" class="btn btn-vf-outline flex-fill" [disabled]="procesando()" (click)="cerrar()">
               Cancelar
             </button>
-            <button type="button" class="btn btn-danger flex-fill fw-semibold" (click)="confirmar()">
-              Sí, anular
+            <button
+              type="button"
+              class="btn flex-fill fw-semibold"
+              [class.btn-danger]="a.tipo === 'confirmar'"
+              [class.btn-vf-primary]="a.tipo === 'rechazar'"
+              [disabled]="procesando()"
+              (click)="ejecutar()"
+            >
+              @if (procesando()) {
+                Procesando...
+              } @else {
+                {{ a.tipo === 'confirmar' ? 'Sí, anular' : 'Sí, rechazar' }}
+              }
             </button>
           </div>
         </div>
@@ -92,9 +121,14 @@ import { Venta } from '../core/models';
 export class RevisionAnulacionesComponent implements OnInit {
   ventas = signal<Venta[]>([]);
   cargando = signal(true);
-  ventaAConfirmar = signal<Venta | null>(null);
+  accion = signal<AccionAnulacion | null>(null);
+  procesando = signal(false);
+  error = signal('');
 
-  constructor(private api: ApiService) {}
+  constructor(
+    private api: ApiService,
+    private pendientes: PendientesService
+  ) {}
 
   ngOnInit() {
     this.cargar();
@@ -105,25 +139,40 @@ export class RevisionAnulacionesComponent implements OnInit {
     this.api.getVentasPorAnular().subscribe({
       next: (list) => {
         this.ventas.set(list);
+        // Mantiene sincronizado el contador del menú lateral.
+        this.pendientes.porAnularCount.set(list.length);
         this.cargando.set(false);
       },
       error: () => this.cargando.set(false),
     });
   }
 
-  rechazar(v: Venta) {
-    this.api.restituirVenta(v.id).subscribe({
-      next: () => this.cargar(),
-    });
+  abrir(venta: Venta, tipo: AccionAnulacion['tipo']) {
+    this.error.set('');
+    this.accion.set({ tipo, venta });
   }
 
-  confirmar() {
-    const v = this.ventaAConfirmar();
-    if (!v) return;
-    this.api.confirmarAnulacion(v.id).subscribe({
+  cerrar() {
+    if (this.procesando()) return;
+    this.accion.set(null);
+  }
+
+  ejecutar() {
+    const a = this.accion();
+    if (!a || this.procesando()) return;
+    const peticion: Observable<unknown> =
+      a.tipo === 'confirmar' ? this.api.confirmarAnulacion(a.venta.id) : this.api.restituirVenta(a.venta.id);
+    this.procesando.set(true);
+    this.error.set('');
+    peticion.subscribe({
       next: () => {
-        this.ventaAConfirmar.set(null);
+        this.procesando.set(false);
+        this.accion.set(null);
         this.cargar();
+      },
+      error: () => {
+        this.procesando.set(false);
+        this.error.set('No se pudo completar la acción. Intenta nuevamente.');
       },
     });
   }

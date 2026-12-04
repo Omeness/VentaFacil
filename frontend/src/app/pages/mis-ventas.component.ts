@@ -1,8 +1,10 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
 import { ClpPipe } from '../core/clp.pipe';
 import { Venta } from '../core/models';
+import { PendientesService } from '../core/pendientes.service';
 
 @Component({
   selector: 'app-mis-ventas',
@@ -153,7 +155,11 @@ export class MisVentasComponent implements OnInit {
   motivo = '';
   enviando = signal(false);
 
-  constructor(private api: ApiService) {}
+  constructor(
+    private api: ApiService,
+    private auth: AuthService,
+    private pendientes: PendientesService
+  ) {}
 
   ngOnInit() {
     this.cargar();
@@ -187,6 +193,8 @@ export class MisVentasComponent implements OnInit {
         this.enviando.set(false);
         this.ventaASolicitar.set(null);
         this.cargar();
+        // Si quien solicita es la administradora, su contador de Gestión se actualiza al instante.
+        if (this.auth.esAdmin()) this.pendientes.refrescar();
       },
       error: () => this.enviando.set(false),
     });
