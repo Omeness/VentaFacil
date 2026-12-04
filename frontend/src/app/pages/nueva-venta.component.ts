@@ -258,7 +258,6 @@ interface GrupoProductos {
 })
 export class NuevaVentaComponent implements OnInit {
   productos = signal<Producto[]>([]);
-  masVendidosIds = signal<number[]>([]);
   mediosPago = signal<MedioPago[]>([]);
 
   carrito = signal<Record<number, number>>({});
@@ -278,10 +277,7 @@ export class NuevaVentaComponent implements OnInit {
 
   ngOnInit() {
     this.api.getProductosMenuActivo().subscribe({
-      next: (res) => {
-        this.productos.set(res.productos);
-        this.masVendidosIds.set(res.mas_vendidos_ids);
-      },
+      next: (list) => this.productos.set(list),
     });
     this.api.getMediosPago().subscribe({
       next: (list) => this.mediosPago.set(list),
@@ -295,15 +291,6 @@ export class NuevaVentaComponent implements OnInit {
     );
 
     const grupos: GrupoProductos[] = [];
-
-    if (!q && this.masVendidosIds().length > 0) {
-      const top = this.masVendidosIds()
-        .map((id) => prods.find((p) => p.id === id))
-        .filter((p): p is Producto => !!p);
-      if (top.length > 0) {
-        grupos.push({ titulo: 'Más vendidos', productos: top });
-      }
-    }
 
     const porCat = new Map<string, Producto[]>();
     for (const p of prods) {
