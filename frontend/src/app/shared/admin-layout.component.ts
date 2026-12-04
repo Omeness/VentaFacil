@@ -1,14 +1,9 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { PinModalComponent } from './pin-modal.component';
-
-interface SeccionProtegida {
-  ruta: string;
-  nombre: string;
-}
 
 @Component({
   selector: 'app-admin-layout',
@@ -46,20 +41,6 @@ interface SeccionProtegida {
             >
               Mis ventas
             </a>
-            <button
-              type="button"
-              class="nav-link vf-nav-item d-flex align-items-center justify-content-between text-start border-0 bg-transparent w-100"
-              [class.active]="rutaActual() === '/admin/anulaciones'"
-              (click)="irASeccionProtegida('/admin/anulaciones', 'Revisión de anulaciones')"
-            >
-              <span>Revisión de<br />anulaciones</span>
-              <span class="d-inline-flex align-items-center gap-1">
-                <i class="bi bi-lock small text-muted"></i>
-                @if (porAnularCount() > 0) {
-                  <span class="badge rounded-pill bg-vf-badge">{{ porAnularCount() }}</span>
-                }
-              </span>
-            </button>
             <a
               class="nav-link vf-nav-item"
               routerLink="/admin/resumen"
@@ -74,24 +55,44 @@ interface SeccionProtegida {
             >
               Historial
             </a>
+            <!-- Submenú Gestión -->
             <button
               type="button"
               class="nav-link vf-nav-item d-flex align-items-center justify-content-between text-start border-0 bg-transparent w-100"
-              [class.active]="rutaActual() === '/admin/menu'"
-              (click)="irASeccionProtegida('/admin/menu', 'Menú')"
+              [class.vf-nav-group-active]="enGestion()"
+              [attr.aria-expanded]="gestionAbierta()"
+              (click)="alternarGestion()"
             >
-              <span>Menú</span>
-              <i class="bi bi-lock small text-muted"></i>
+              <span class="d-inline-flex align-items-center gap-2">
+                <i class="bi bi-gear"></i>
+                Gestión
+              </span>
+              <span class="d-inline-flex align-items-center gap-1">
+                @if (!gestionAbierta() && porAnularCount() > 0) {
+                  <span class="badge rounded-pill bg-vf-badge">{{ porAnularCount() }}</span>
+                }
+                @if (!auth.gestionDesbloqueada()) {
+                  <i class="bi bi-lock small text-muted"></i>
+                }
+                <i class="bi small" [class.bi-chevron-down]="gestionAbierta()" [class.bi-chevron-right]="!gestionAbierta()"></i>
+              </span>
             </button>
-            <button
-              type="button"
-              class="nav-link vf-nav-item d-flex align-items-center justify-content-between text-start border-0 bg-transparent w-100"
-              [class.active]="rutaActual() === '/admin/equipo'"
-              (click)="irASeccionProtegida('/admin/equipo', 'Equipo')"
-            >
-              <span>Equipo</span>
-              <i class="bi bi-lock small text-muted"></i>
-            </button>
+            @if (gestionAbierta()) {
+              <div class="vf-submenu d-flex flex-column gap-1">
+                <a
+                  class="nav-link vf-nav-item d-flex align-items-center justify-content-between"
+                  routerLink="/admin/anulaciones"
+                  routerLinkActive="active"
+                >
+                  <span>Revisión de<br />anulaciones</span>
+                  @if (porAnularCount() > 0) {
+                    <span class="badge rounded-pill bg-vf-badge">{{ porAnularCount() }}</span>
+                  }
+                </a>
+                <a class="nav-link vf-nav-item" routerLink="/admin/menu" routerLinkActive="active">Menú</a>
+                <a class="nav-link vf-nav-item" routerLink="/admin/equipo" routerLinkActive="active">Equipo</a>
+              </div>
+            }
           </nav>
         </div>
 
@@ -129,15 +130,31 @@ interface SeccionProtegida {
           <div class="d-md-none border-bottom bg-light p-3">
             <div class="d-flex flex-wrap gap-2">
               <a routerLink="/admin/mis-ventas" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Mis ventas</a>
-              <button (click)="menuMovilAbierto.set(false); irASeccionProtegida('/admin/anulaciones', 'Revisión de anulaciones')" class="btn btn-sm btn-vf-outline">
-                Anulaciones ({{ porAnularCount() }})
-              </button>
               <a routerLink="/admin/resumen" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Resumen</a>
               <a routerLink="/admin/historial" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Historial</a>
-              <button (click)="menuMovilAbierto.set(false); irASeccionProtegida('/admin/menu', 'Menú')" class="btn btn-sm btn-vf-outline">Menú</button>
-              <button (click)="menuMovilAbierto.set(false); irASeccionProtegida('/admin/equipo', 'Equipo')" class="btn btn-sm btn-vf-outline">Equipo</button>
               <button (click)="auth.logout()" class="btn btn-sm btn-outline-danger">Salir</button>
             </div>
+            <button
+              type="button"
+              class="btn btn-link text-decoration-none p-0 small fw-semibold text-muted mt-3 mb-2 d-inline-flex align-items-center gap-1"
+              [attr.aria-expanded]="gestionAbierta()"
+              (click)="alternarGestion()"
+            >
+              <i class="bi bi-gear"></i>Gestión
+              @if (!auth.gestionDesbloqueada()) {
+                <i class="bi bi-lock"></i>
+              }
+              <i class="bi" [class.bi-chevron-down]="gestionAbierta()" [class.bi-chevron-right]="!gestionAbierta()"></i>
+            </button>
+            @if (gestionAbierta()) {
+              <div class="d-flex flex-wrap gap-2">
+                <a routerLink="/admin/anulaciones" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">
+                  Anulaciones ({{ porAnularCount() }})
+                </a>
+                <a routerLink="/admin/menu" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Menú</a>
+                <a routerLink="/admin/equipo" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Equipo</a>
+              </div>
+            }
           </div>
         }
 
@@ -147,11 +164,11 @@ interface SeccionProtegida {
       </div>
     </div>
 
-    @if (seccionPendiente()) {
+    @if (pidiendoPin()) {
       <app-pin-modal
-        [seccionNombre]="seccionPendiente()!.nombre"
+        seccionNombre="Gestión"
         (verificado)="alVerificarPin()"
-        (cancelar)="seccionPendiente.set(null)"
+        (cancelar)="pidiendoPin.set(false)"
       />
     }
   `,
@@ -181,6 +198,15 @@ interface SeccionProtegida {
       color: var(--vf-primary);
       font-weight: 600;
     }
+    .vf-nav-group-active {
+      color: var(--vf-primary);
+      font-weight: 600;
+    }
+    .vf-submenu {
+      margin-left: 14px;
+      padding-left: 8px;
+      border-left: 2px solid #F3F4F6;
+    }
     .bg-vf-badge {
       background-color: var(--vf-primary);
       color: #fff;
@@ -191,8 +217,12 @@ interface SeccionProtegida {
 export class AdminLayoutComponent implements OnInit {
   porAnularCount = signal(0);
   rutaActual = signal('');
-  seccionPendiente = signal<SeccionProtegida | null>(null);
+  pidiendoPin = signal(false);
   menuMovilAbierto = signal(false);
+  gestionAbierta = signal(false);
+
+  private readonly rutasGestion = ['/admin/anulaciones', '/admin/menu', '/admin/equipo'];
+  enGestion = computed(() => this.rutasGestion.includes(this.rutaActual()));
 
   constructor(
     public auth: AuthService,
@@ -200,13 +230,17 @@ export class AdminLayoutComponent implements OnInit {
     private router: Router
   ) {
     this.rutaActual.set(this.router.url);
+    if (this.enGestion() && this.auth.gestionDesbloqueada()) this.gestionAbierta.set(true);
     this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => {
         this.rutaActual.set(e.urlAfterRedirects);
-        const protegidas = ['/admin/anulaciones', '/admin/menu', '/admin/equipo'];
-        if (!protegidas.includes(e.urlAfterRedirects)) {
-          this.auth.pinDesbloqueadoSeccion.set(null);
+        if (this.enGestion()) {
+          this.gestionAbierta.set(true);
+        } else {
+          // Al salir de Gestión se cierra el submenú y se vuelve a bloquear.
+          this.gestionAbierta.set(false);
+          this.auth.gestionDesbloqueada.set(false);
         }
         this.cargarPendientes();
       });
@@ -223,20 +257,24 @@ export class AdminLayoutComponent implements OnInit {
     });
   }
 
-  irASeccionProtegida(ruta: string, nombre: string) {
-    if (this.auth.pinDesbloqueadoSeccion() === ruta) {
-      this.router.navigate([ruta]);
+  /** Abre el submenú Gestión (pidiendo el PIN si está bloqueado) o lo cierra. */
+  alternarGestion() {
+    if (this.gestionAbierta()) {
+      this.gestionAbierta.set(false);
+      // Al cerrar Gestión fuera de sus secciones, se vuelve a bloquear.
+      if (!this.enGestion()) this.auth.gestionDesbloqueada.set(false);
       return;
     }
-    this.seccionPendiente.set({ ruta, nombre });
+    if (this.auth.gestionDesbloqueada()) {
+      this.gestionAbierta.set(true);
+      return;
+    }
+    this.pidiendoPin.set(true);
   }
 
   alVerificarPin() {
-    const sec = this.seccionPendiente();
-    this.seccionPendiente.set(null);
-    if (sec) {
-      this.auth.pinDesbloqueadoSeccion.set(sec.ruta);
-      this.router.navigate([sec.ruta]);
-    }
+    this.pidiendoPin.set(false);
+    this.auth.gestionDesbloqueada.set(true);
+    this.gestionAbierta.set(true);
   }
 }

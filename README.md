@@ -12,7 +12,7 @@ Aplicación web de registro de ventas por menú diseñada para pequeños negocio
 - **Control de acceso por rol:** Perfiles de Vendedor y Administrador. El perfil de Administrador hereda las capacidades del Vendedor, permitiendo registrar ventas y gestionar el negocio desde una única cuenta.
 - **Seguridad y control de acceso:**
   - Bloqueo temporal tras cinco intentos fallidos de inicio de sesión o de verificación de PIN.
-  - Protección mediante PIN de 4 dígitos para secciones sensibles del Administrador (Revisión de anulaciones, Menú y Equipo).
+  - Protección mediante PIN de 4 dígitos para el apartado Gestión del Administrador (Revisión de anulaciones, Menú y Equipo): un solo PIN desbloquea las tres secciones y se vuelve a bloquear al salir.
   - Aislamiento de datos por negocio y registro de bitácora de auditoría.
 - **Registro de ventas en tres pasos:** Selección de productos, elección del medio de pago (`Efectivo`, `Transferencia`, `Débito`, `Crédito`) y confirmación, con soporte de reintento idempotente (`id_cliente`) para evitar duplicados.
 - **Anulación en dos etapas:** El vendedor solicita la anulación de una venta propia (*Por anular*, con motivo opcional) y únicamente el Administrador puede confirmarla (*Anulada*) o rechazarla (*Vigente*).
