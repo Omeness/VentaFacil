@@ -1,10 +1,11 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, effect, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { ClpPipe } from '../core/clp.pipe';
 import { Venta } from '../core/models';
 import { PendientesService } from '../core/pendientes.service';
+import { VentasPendientesService } from '../core/ventas-pendientes.service';
 
 @Component({
   selector: 'app-mis-ventas',
@@ -30,6 +31,55 @@ import { PendientesService } from '../core/pendientes.service';
       <p class="text-muted small mb-3">
         Las ventas por anular siguen sumando hasta que el administrador las revise.
       </p>
+
+      @if (colaOffline.cantidad() > 0) {
+        <!-- Ventas guardadas sin conexión: no suman al turno hasta que llegan al servidor -->
+        <div class="rounded-4 p-3 mb-3 border border-warning-subtle" style="background-color: #FFFBEB;">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <div class="small fw-semibold" style="color: #B45309;">
+                <i class="bi bi-cloud-arrow-up me-1"></i>Pendientes de envío
+              </div>
+              <div class="small text-muted">
+                {{ colaOffline.cantidad() }} {{ colaOffline.cantidad() === 1 ? 'venta' : 'ventas' }} ·
+                {{ colaOffline.total() | clp }} · aún no suman a tu turno
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-vf-outline"
+              [disabled]="colaOffline.sincronizando()"
+              (click)="colaOffline.sincronizar(true)"
+            >
+              {{ colaOffline.sincronizando() ? 'Enviando...' : 'Reintentar envío' }}
+            </button>
+          </div>
+
+          <div class="d-flex flex-column gap-2">
+            @for (p of colaOffline.ventas(); track p.id_cliente) {
+              <div class="bg-white rounded-3 p-2 px-3 small">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <span class="text-muted">{{ horaLocal(p.creada_en) }} · {{ p.medio_pago_nombre }}</span>
+                  @if (p.estado === 'rechazada') {
+                    <span class="badge text-bg-danger">Requiere revisión</span>
+                  } @else if (p.estado === 'enviando') {
+                    <span class="badge text-bg-secondary">Enviando...</span>
+                  } @else {
+                    <span class="badge text-bg-warning">Pendiente de envío</span>
+                  }
+                </div>
+                <div class="d-flex justify-content-between gap-2">
+                  <span class="fw-medium">{{ resumenItems(p.items) }}</span>
+                  <span class="fw-bold">{{ p.total | clp }}</span>
+                </div>
+                @if (p.error) {
+                  <div class="text-danger mt-1">{{ p.error }}</div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
 
       @if (cargando()) {
         <div class="text-center text-muted py-4">Cargando ventas...</div>
@@ -158,8 +208,28 @@ export class MisVentasComponent implements OnInit {
   constructor(
     private api: ApiService,
     private auth: AuthService,
-    private pendientes: PendientesService
-  ) {}
+    private pendientes: PendientesService,
+    public colaOffline: VentasPendientesService
+  ) {
+    // Cuando una venta pendiente llega al servidor, se recarga la lista para que aparezca y sume.
+    let primera = true;
+    effect(() => {
+      this.colaOffline.enviadas();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.cargar());
+    });
+  }
+
+  horaLocal(iso: string): string {
+    return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  resumenItems(items: { nombre: string; cantidad: number }[]): string {
+    return items.map((i) => `${i.cantidad}× ${i.nombre}`).join(', ');
+  }
 
   ngOnInit() {
     this.cargar();

@@ -1,8 +1,11 @@
 import { Component, OnInit, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { ClpPipe } from '../core/clp.pipe';
 import { MedioPago, Producto, Venta } from '../core/models';
+import { VentaPendiente, VentasPendientesService } from '../core/ventas-pendientes.service';
 
 interface GrupoProductos {
   titulo: string;
@@ -12,7 +15,7 @@ interface GrupoProductos {
 @Component({
   selector: 'app-nueva-venta',
   standalone: true,
-  imports: [FormsModule, ClpPipe],
+  imports: [FormsModule, ClpPipe, RouterLink],
   template: `
     @if (pantallaEstado() === 'registrada' && ultimaVenta()) {
       <!-- Pantalla 3: Venta registrada -->
@@ -42,45 +45,37 @@ interface GrupoProductos {
           Nueva venta
         </button>
       </div>
-    } @else if (pantallaEstado() === 'sin_conexion') {
-      <!-- Pantalla 4: Sin conexión -->
+    } @else if (pantallaEstado() === 'sin_conexion' && ventaGuardada()) {
+      <!-- Pantalla 4: Sin conexión — la venta queda en cola y se envía sola -->
       <div class="d-flex flex-column align-items-center justify-content-center p-4 text-center mx-auto" style="max-width: 460px; min-height: 70vh;">
         <div class="rounded-circle d-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px; background: #FEF3C7;">
           <i class="bi bi-wifi-off fs-3" style="color: #B45309;"></i>
         </div>
-        <h4 class="fw-bold mb-2">No pudimos registrar la venta</h4>
+        <h4 class="fw-bold mb-2">Venta guardada sin conexión</h4>
         <p class="text-muted small mb-4">
-          Revisa tu conexión. La venta sigue guardada en pantalla y puedes reintentar sin que se duplique.
+          Se enviará automáticamente cuando vuelva la conexión, sin duplicarse.
+          Puedes seguir vendiendo y revisar su estado en Mis ventas.
         </p>
 
         <div class="vf-card p-3 w-100 text-start mb-4">
-          @for (item of itemsCarrito(); track item.producto.id) {
+          @for (item of ventaGuardada()!.items; track item.producto_id) {
             <div class="d-flex justify-content-between py-1 small">
-              <span>{{ item.cantidad }} × {{ item.producto.nombre }}</span>
-              <span class="fw-medium">{{ item.producto.precio_vigente * item.cantidad | clp }}</span>
+              <span>{{ item.cantidad }} × {{ item.nombre }}</span>
+              <span class="fw-medium">{{ item.precio * item.cantidad | clp }}</span>
             </div>
           }
           <div class="border-top mt-2 pt-2 d-flex justify-content-between fw-bold">
-            <span>Total · {{ nombreMedioSeleccionado() }}</span>
-            <span>{{ totalCarrito() | clp }}</span>
+            <span>Total · {{ ventaGuardada()!.medio_pago_nombre }}</span>
+            <span>{{ ventaGuardada()!.total | clp }}</span>
           </div>
         </div>
 
-        <button
-          type="button"
-          class="btn btn-vf-primary w-100 py-3 mb-2"
-          [disabled]="enviando()"
-          (click)="confirmarVenta()"
-        >
-          {{ enviando() ? 'Reintentando...' : 'Reintentar' }}
+        <button type="button" class="btn btn-vf-primary w-100 py-3 mb-2" (click)="nuevaVenta()">
+          Nueva venta
         </button>
-        <button
-          type="button"
-          class="btn btn-link text-vf-primary text-decoration-none fw-medium"
-          (click)="pantallaEstado.set('armando')"
-        >
-          Volver a la venta
-        </button>
+        <a routerLink="../mis-ventas" class="btn btn-link text-vf-primary text-decoration-none fw-medium">
+          Ver pendientes en Mis ventas
+        </a>
       </div>
     } @else {
       <!-- Pantalla 2: Nueva venta -->
@@ -110,8 +105,19 @@ interface GrupoProductos {
 
         @if (simularOffline()) {
           <div class="bg-warning-subtle text-warning-emphasis small px-3 py-1 text-center">
-            Modo demo sin conexión activado (se mostrará la pantalla de reintento al confirmar)
+            Modo demo sin conexión activado (la próxima venta quedará pendiente de envío)
           </div>
+        }
+
+        @if (pendientes.cantidad() > 0) {
+          <a
+            routerLink="../mis-ventas"
+            class="d-block bg-warning-subtle text-warning-emphasis small px-3 py-1 text-center text-decoration-none"
+          >
+            <i class="bi bi-cloud-arrow-up me-1"></i>
+            {{ pendientes.cantidad() }} {{ pendientes.cantidad() === 1 ? 'venta pendiente' : 'ventas pendientes' }} de envío
+            {{ pendientes.sincronizando() ? '· enviando...' : '' }}
+          </a>
         }
 
         @if (mostrarBuscador()) {
@@ -270,18 +276,42 @@ export class NuevaVentaComponent implements OnInit {
 
   pantallaEstado = signal<'armando' | 'registrada' | 'sin_conexion'>('armando');
   ultimaVenta = signal<Venta | null>(null);
+  ventaGuardada = signal<VentaPendiente | null>(null);
   enviando = signal(false);
   errorMsg = signal('');
 
-  constructor(private api: ApiService) {}
+  private static readonly CACHE_PRODUCTOS = 'vf_cache_productos';
+  private static readonly CACHE_MEDIOS = 'vf_cache_medios_pago';
+
+  constructor(
+    private api: ApiService,
+    public pendientes: VentasPendientesService
+  ) {}
 
   ngOnInit() {
+    // El menú se guarda en caché para poder seguir vendiendo si se cae la conexión a mitad del turno.
     this.api.getProductosMenuActivo().subscribe({
-      next: (list) => this.productos.set(list),
+      next: (list) => {
+        this.productos.set(list);
+        localStorage.setItem(NuevaVentaComponent.CACHE_PRODUCTOS, JSON.stringify(list));
+      },
+      error: () => this.productos.set(this.leerCache(NuevaVentaComponent.CACHE_PRODUCTOS)),
     });
     this.api.getMediosPago().subscribe({
-      next: (list) => this.mediosPago.set(list),
+      next: (list) => {
+        this.mediosPago.set(list);
+        localStorage.setItem(NuevaVentaComponent.CACHE_MEDIOS, JSON.stringify(list));
+      },
+      error: () => this.mediosPago.set(this.leerCache(NuevaVentaComponent.CACHE_MEDIOS)),
     });
+  }
+
+  private leerCache<T>(clave: string): T[] {
+    try {
+      return JSON.parse(localStorage.getItem(clave) || '[]');
+    } catch {
+      return [];
+    }
   }
 
   gruposFiltrados = computed<GrupoProductos[]>(() => {
@@ -355,9 +385,9 @@ export class NuevaVentaComponent implements OnInit {
   confirmarVenta() {
     if (this.totalUnidades() === 0 || !this.medioSeleccionado()) return;
 
-    if (this.simularOffline()) {
+    if (this.simularOffline() || !navigator.onLine) {
       this.simularOffline.set(false);
-      this.pantallaEstado.set('sin_conexion');
+      this.guardarSinConexion();
       return;
     }
 
@@ -380,8 +410,10 @@ export class NuevaVentaComponent implements OnInit {
       },
       error: (err) => {
         this.enviando.set(false);
-        if (err.status === 0) {
-          this.pantallaEstado.set('sin_conexion');
+        // Sin conexión o servidor caído: la venta va a la cola. Si en realidad alcanzó a
+        // registrarse, el reenvío con el mismo id_cliente no la duplica.
+        if (err instanceof HttpErrorResponse && (err.status === 0 || err.status >= 500)) {
+          this.guardarSinConexion();
         } else {
           this.errorMsg.set(err?.error?.detail || 'No se pudo registrar la venta.');
         }
@@ -389,7 +421,27 @@ export class NuevaVentaComponent implements OnInit {
     });
   }
 
+  private guardarSinConexion() {
+    const venta = {
+      id_cliente: this.idClienteActual(),
+      creada_en: new Date().toISOString(),
+      medio_pago: this.medioSeleccionado(),
+      medio_pago_nombre: this.nombreMedioSeleccionado(),
+      items: this.itemsCarrito().map((i) => ({
+        producto_id: i.producto.id,
+        nombre: i.producto.nombre,
+        precio: i.producto.precio_vigente,
+        cantidad: i.cantidad,
+      })),
+      total: this.totalCarrito(),
+    };
+    this.pendientes.encolar(venta);
+    this.ventaGuardada.set({ ...venta, estado: 'pendiente' });
+    this.pantallaEstado.set('sin_conexion');
+  }
+
   nuevaVenta() {
+    this.ventaGuardada.set(null);
     this.carrito.set({});
     this.medioSeleccionado.set('');
     this.idClienteActual.set(crypto.randomUUID());
