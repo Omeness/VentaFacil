@@ -1,11 +1,13 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { VentasPendientesService } from '../core/ventas-pendientes.service';
+import { AvisoSalidaModalComponent } from './aviso-salida-modal.component';
 
 @Component({
   selector: 'app-vendedor-layout',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, AvisoSalidaModalComponent],
   template: `
     <div class="vendedor-shell d-flex flex-column min-vh-100 mx-auto bg-white border-start border-end">
       <header class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white sticky-top">
@@ -16,7 +18,7 @@ import { AuthService } from '../core/auth.service';
         <button
           type="button"
           class="btn btn-sm btn-link text-vf-primary text-decoration-none fw-medium"
-          (click)="auth.logout()"
+          (click)="salir()"
         >
           Salir
         </button>
@@ -43,6 +45,13 @@ import { AuthService } from '../core/auth.service';
         </a>
       </nav>
     </div>
+
+    @if (avisoSalida()) {
+      <app-aviso-salida-modal
+        (cancelar)="avisoSalida.set(false)"
+        (confirmar)="avisoSalida.set(false); auth.logout()"
+      />
+    }
   `,
   styles: `
     .vendedor-shell {
@@ -64,5 +73,20 @@ import { AuthService } from '../core/auth.service';
   `,
 })
 export class VendedorLayoutComponent {
-  constructor(public auth: AuthService) {}
+  constructor(
+    public auth: AuthService,
+    private colaOffline: VentasPendientesService
+  ) {}
+
+  avisoSalida = signal(false);
+
+  /** Cierra sesión, avisando antes si quedan ventas guardadas sin conexión. */
+  salir() {
+    if (this.colaOffline.cantidad() > 0) {
+      this.avisoSalida.set(true);
+      return;
+    }
+    this.auth.logout();
+  }
+
 }

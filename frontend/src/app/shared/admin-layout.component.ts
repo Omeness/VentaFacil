@@ -4,12 +4,14 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, fromEvent, interval, merge } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { PendientesService } from '../core/pendientes.service';
+import { VentasPendientesService } from '../core/ventas-pendientes.service';
+import { AvisoSalidaModalComponent } from './aviso-salida-modal.component';
 import { PinModalComponent } from './pin-modal.component';
 
 @Component({
   selector: 'app-admin-layout',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PinModalComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PinModalComponent, AvisoSalidaModalComponent],
   template: `
     <div class="d-flex min-vh-100 bg-white">
       <!-- Sidebar Desktop -->
@@ -103,7 +105,7 @@ import { PinModalComponent } from './pin-modal.component';
           <button
             type="button"
             class="btn btn-link text-vf-primary text-decoration-none p-0 small fw-medium"
-            (click)="auth.logout()"
+            (click)="salir()"
           >
             Cerrar sesión
           </button>
@@ -133,7 +135,7 @@ import { PinModalComponent } from './pin-modal.component';
               <a routerLink="/admin/mis-ventas" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Mis ventas</a>
               <a routerLink="/admin/resumen" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Resumen</a>
               <a routerLink="/admin/historial" (click)="menuMovilAbierto.set(false)" class="btn btn-sm btn-vf-outline">Historial</a>
-              <button (click)="auth.logout()" class="btn btn-sm btn-outline-danger">Salir</button>
+              <button (click)="salir()" class="btn btn-sm btn-outline-danger">Salir</button>
             </div>
             <button
               type="button"
@@ -170,6 +172,13 @@ import { PinModalComponent } from './pin-modal.component';
         seccionNombre="Gestión"
         (verificado)="alVerificarPin()"
         (cancelar)="pidiendoPin.set(false)"
+      />
+    }
+
+    @if (avisoSalida()) {
+      <app-aviso-salida-modal
+        (cancelar)="avisoSalida.set(false)"
+        (confirmar)="avisoSalida.set(false); auth.logout()"
       />
     }
   `,
@@ -224,6 +233,7 @@ export class AdminLayoutComponent implements OnInit {
   private readonly rutasGestion = ['/admin/anulaciones', '/admin/menu', '/admin/equipo'];
   enGestion = computed(() => this.rutasGestion.includes(this.rutaActual()));
   private pendientes = inject(PendientesService);
+  private colaOffline = inject(VentasPendientesService);
   porAnularCount = this.pendientes.porAnularCount;
 
   constructor(
@@ -283,6 +293,17 @@ export class AdminLayoutComponent implements OnInit {
       return;
     }
     this.pidiendoPin.set(true);
+  }
+
+  avisoSalida = signal(false);
+
+  /** Cierra sesión, avisando antes si quedan ventas guardadas sin conexión. */
+  salir() {
+    if (this.colaOffline.cantidad() > 0) {
+      this.avisoSalida.set(true);
+      return;
+    }
+    this.auth.logout();
   }
 
   alVerificarPin() {
