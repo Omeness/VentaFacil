@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard } from './core/guards';
+import { adminGuard, authGuard, gestionGuard } from './core/guards';
 import { AdminInicioComponent } from './pages/admin-inicio.component';
 import { EquipoComponent } from './pages/equipo.component';
 import { HistorialComponent } from './pages/historial.component';
@@ -32,11 +32,11 @@ export const routes: Routes = [
       { path: 'inicio', component: AdminInicioComponent },
       { path: 'vender', component: NuevaVentaComponent },
       { path: 'mis-ventas', component: MisVentasComponent },
-      { path: 'anulaciones', component: RevisionAnulacionesComponent },
+      { path: 'anulaciones', component: RevisionAnulacionesComponent, canActivate: [gestionGuard] },
       { path: 'resumen', component: ResumenComponent },
       { path: 'historial', component: HistorialComponent },
-      { path: 'menu', component: MenuComponent },
-      { path: 'equipo', component: EquipoComponent },
+      { path: 'menu', component: MenuComponent, canActivate: [gestionGuard] },
+      { path: 'equipo', component: EquipoComponent, canActivate: [gestionGuard] },
       { path: '', redirectTo: 'inicio', pathMatch: 'full' },
     ],
   },

@@ -275,7 +275,7 @@ export class ResumenComponent implements OnInit {
 
   irARevision() {
     this.mostrarPinAnulaciones.set(false);
-    this.auth.pinDesbloqueadoSeccion.set('/admin/anulaciones');
+    this.auth.gestionDesbloqueada.set(true);
     this.router.navigate(['/admin/anulaciones']);
   }
 }

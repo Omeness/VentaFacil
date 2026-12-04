@@ -12,7 +12,7 @@ export class AuthService {
   private readonly USER_KEY = 'vf_user';
 
   usuario = signal<UsuarioAuth | null>(this.cargarUsuario());
-  pinDesbloqueadoSeccion = signal<string | null>(null);
+  gestionDesbloqueada = signal(false);
 
   constructor(private http: HttpClient, private router: Router) {}
 
@@ -49,7 +49,7 @@ export class AuthService {
           localStorage.setItem(this.TOKEN_KEY, res.token);
           localStorage.setItem(this.USER_KEY, JSON.stringify(res.usuario));
           this.usuario.set(res.usuario);
-          this.pinDesbloqueadoSeccion.set(null);
+          this.gestionDesbloqueada.set(false);
         })
       );
   }
@@ -70,7 +70,7 @@ export class AuthService {
     localStorage.removeItem(this.TOKEN_KEY);
     localStorage.removeItem(this.USER_KEY);
     this.usuario.set(null);
-    this.pinDesbloqueadoSeccion.set(null);
+    this.gestionDesbloqueada.set(false);
     this.router.navigate(['/login']);
   }
 }
