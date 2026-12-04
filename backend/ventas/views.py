@@ -128,8 +128,30 @@ class LogoutView(APIView):
         return Response({'detail': 'Sesión cerrada.'})
 
 
+PIN_MAX_INTENTOS = 5
+PIN_DURACION_BLOQUEO = timedelta(minutes=1, seconds=30)
+
+
+def estado_pin(usuario):
+    """Estado del PIN que el frontend usa para mostrar intentos restantes y el tiempo de bloqueo."""
+    bloqueado = usuario.pin_esta_bloqueado()
+    segundos = 0
+    if bloqueado:
+        segundos = max(0, int((usuario.pin_bloqueado_hasta - timezone.now()).total_seconds() + 0.999))
+    return {
+        'bloqueado': bloqueado,
+        'segundos_restantes': segundos,
+        'intentos_restantes': 0 if bloqueado else max(0, PIN_MAX_INTENTOS - usuario.pin_intentos_fallidos),
+        'max_intentos': PIN_MAX_INTENTOS,
+    }
+
+
 class VerifyPinView(APIView):
     permission_classes = [EsAdministrador]
+
+    def get(self, request):
+        """Permite al modal saber si el PIN está bloqueado antes de que se intente ingresar."""
+        return Response(estado_pin(request.user))
 
     def post(self, request):
         pin = str(request.data.get('pin') or '').strip()
@@ -137,22 +159,33 @@ class VerifyPinView(APIView):
 
         if usuario.pin_esta_bloqueado():
             return Response(
-                {'detail': 'PIN bloqueado temporalmente por intentos fallidos. Intenta en unos minutos.'},
+                {'detail': 'PIN bloqueado temporalmente por intentos fallidos.', **estado_pin(usuario)},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
         if not pin or len(pin) != 4 or not pin.isdigit() or not usuario.check_pin(pin):
             usuario.pin_intentos_fallidos += 1
-            if usuario.pin_intentos_fallidos >= 5:
-                usuario.pin_bloqueado_hasta = timezone.now() + timedelta(minutes=5)
+            if usuario.pin_intentos_fallidos >= PIN_MAX_INTENTOS:
+                usuario.pin_bloqueado_hasta = timezone.now() + PIN_DURACION_BLOQUEO
                 usuario.pin_intentos_fallidos = 0
                 usuario.save(update_fields=['pin_intentos_fallidos', 'pin_bloqueado_hasta'])
+                registrar_auditoria(
+                    usuario.negocio,
+                    usuario,
+                    'PIN_BLOQUEADO',
+                    'usuario',
+                    usuario.id,
+                    f'Bloqueo temporal del PIN tras {PIN_MAX_INTENTOS} intentos fallidos',
+                )
                 return Response(
-                    {'detail': 'PIN bloqueado temporalmente por intentos fallidos.'},
+                    {'detail': 'PIN bloqueado temporalmente por intentos fallidos.', **estado_pin(usuario)},
                     status=status.HTTP_429_TOO_MANY_REQUESTS,
                 )
             usuario.save(update_fields=['pin_intentos_fallidos'])
-            return Response({'detail': 'PIN incorrecto.'}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response(
+                {'detail': 'PIN incorrecto.', **estado_pin(usuario)},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
         usuario.pin_intentos_fallidos = 0
         usuario.pin_bloqueado_hasta = None
