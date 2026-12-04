@@ -58,6 +58,11 @@ export class AuthService {
     return this.http.post<{ verified: boolean }>(`${API_URL}/auth/verify-pin/`, { pin });
   }
 
+  /** Intentos restantes y bloqueo vigente del PIN (no consume intentos). */
+  estadoPin() {
+    return this.http.get<EstadoPin>(`${API_URL}/auth/verify-pin/`);
+  }
+
   logout() {
     const token = this.getToken();
     if (token) {
@@ -73,4 +78,11 @@ export class AuthService {
     this.gestionDesbloqueada.set(false);
     this.router.navigate(['/login']);
   }
+}
+
+export interface EstadoPin {
+  bloqueado: boolean;
+  segundos_restantes: number;
+  intentos_restantes: number;
+  max_intentos: number;
 }
