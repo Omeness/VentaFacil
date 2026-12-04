@@ -12,9 +12,7 @@ export class ApiService {
   }
 
   getProductosMenuActivo() {
-    return this.http.get<{ productos: Producto[]; mas_vendidos_ids: number[] }>(
-      `${API_URL}/productos/?activos=1&con_mas_vendidos=1`
-    );
+    return this.http.get<Producto[]>(`${API_URL}/productos/?activos=1`);
   }
 
   getTodosProductos() {

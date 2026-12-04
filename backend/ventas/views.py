@@ -302,23 +302,7 @@ class ProductoListCreateView(APIView):
             qs = qs.filter(activo=True)
         qs = qs.order_by('categoria', 'nombre')
 
-        productos_data = ProductoSerializer(qs, many=True).data
-
-        if request.query_params.get('con_mas_vendidos') == '1':
-            top_ids = list(
-                DetalleVenta.objects.filter(
-                    venta__negocio=request.user.negocio,
-                    venta__estado__in=[Venta.ESTADO_VIGENTE, Venta.ESTADO_POR_ANULAR],
-                    producto__activo=True,
-                )
-                .values('producto_id')
-                .annotate(total_u=Sum('cantidad'))
-                .order_by('-total_u')[:4]
-                .values_list('producto_id', flat=True)
-            )
-            return Response({'productos': productos_data, 'mas_vendidos_ids': top_ids})
-
-        return Response(productos_data)
+        return Response(ProductoSerializer(qs, many=True).data)
 
     def post(self, request):
         if request.user.rol != Usuario.ROL_ADMINISTRADOR:
