@@ -193,6 +193,97 @@ class VerifyPinView(APIView):
         return Response({'verified': True})
 
 
+REAUTH_MAX_INTENTOS = 5
+REAUTH_DURACION_BLOQUEO = timedelta(minutes=5)
+
+
+def verificar_password_actual(request):
+    """Reautentica con la contraseña actual antes de cambiar credenciales.
+
+    Devuelve una Response de error, o None si la contraseña es correcta. Los fallos cuentan
+    para el mismo bloqueo que el login: al llegar al máximo se bloquea la cuenta y se cierran
+    sus sesiones, para que una sesión robada no sirva para adivinar la contraseña.
+    """
+    usuario = request.user
+    password_actual = request.data.get('password_actual') or ''
+    if usuario.check_password(password_actual):
+        usuario.intentos_fallidos = 0
+        usuario.save(update_fields=['intentos_fallidos'])
+        return None
+
+    usuario.intentos_fallidos += 1
+    if usuario.intentos_fallidos >= REAUTH_MAX_INTENTOS:
+        usuario.intentos_fallidos = 0
+        usuario.bloqueado_hasta = timezone.now() + REAUTH_DURACION_BLOQUEO
+        usuario.save(update_fields=['intentos_fallidos', 'bloqueado_hasta'])
+        SesionToken.objects.filter(usuario=usuario).delete()
+        registrar_auditoria(
+            usuario.negocio, usuario, 'LOGIN_BLOQUEADO', 'usuario', usuario.id,
+            'Bloqueo tras intentos fallidos de contraseña al editar el perfil',
+        )
+        return Response(
+            {'detail': 'Demasiados intentos fallidos. Tu sesión se cerró; intenta ingresar en unos minutos.'},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    usuario.save(update_fields=['intentos_fallidos'])
+    # 400 y no 401: un 401 hace que el frontend cierre la sesión.
+    return Response({'detail': 'La contraseña actual es incorrecta.'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CambiarPinView(APIView):
+    permission_classes = [EsAdministrador]
+
+    def post(self, request):
+        pin_nuevo = str(request.data.get('pin_nuevo') or '').strip()
+        if len(pin_nuevo) != 4 or not pin_nuevo.isdigit():
+            return Response(
+                {'detail': 'El PIN debe tener exactamente 4 dígitos.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        error = verificar_password_actual(request)
+        if error:
+            return error
+
+        usuario = request.user
+        usuario.set_pin(pin_nuevo)
+        usuario.pin_intentos_fallidos = 0
+        usuario.pin_bloqueado_hasta = None
+        usuario.save(update_fields=['pin_hash', 'pin_intentos_fallidos', 'pin_bloqueado_hasta'])
+        registrar_auditoria(usuario.negocio, usuario, 'CAMBIAR_PIN', 'usuario', usuario.id)
+        return Response({'detail': 'PIN actualizado.'})
+
+
+class CambiarPasswordView(APIView):
+    permission_classes = [EsAutenticado]
+
+    def post(self, request):
+        password_nueva = request.data.get('password_nueva') or ''
+        if len(password_nueva) < 6:
+            return Response(
+                {'detail': 'La nueva contraseña debe tener al menos 6 caracteres.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        error = verificar_password_actual(request)
+        if error:
+            return error
+
+        usuario = request.user
+        if usuario.check_password(password_nueva):
+            return Response(
+                {'detail': 'La nueva contraseña debe ser distinta de la actual.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        usuario.set_password(password_nueva)
+        usuario.save(update_fields=['contrasena_hash'])
+        # Se cierran las demás sesiones abiertas con la contraseña anterior; la actual se mantiene.
+        SesionToken.objects.filter(usuario=usuario).exclude(pk=request.auth.pk).delete()
+        registrar_auditoria(usuario.negocio, usuario, 'CAMBIAR_PASSWORD', 'usuario', usuario.id)
+        return Response({'detail': 'Contraseña actualizada.'})
+
+
 class MedioPagoListView(APIView):
     permission_classes = [EsAutenticado]
 

@@ -73,3 +73,80 @@ class VerifyPinTests(APITestCase):
         resp = self.client.post(URL_PIN, {'pin': '1234'}, format='json')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.client.get(URL_PIN).data['intentos_restantes'], 5)
+
+
+class EditarPerfilTests(APITestCase):
+    def setUp(self):
+        self.negocio = Negocio.objects.create(nombre='Negocio test')
+        self.admin = self.crear_usuario('admin', Usuario.ROL_ADMINISTRADOR, 'tok-admin')
+        self.admin.set_pin('1234')
+        self.admin.save()
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer tok-admin')
+
+    def crear_usuario(self, identificador, rol, token):
+        u = Usuario(negocio=self.negocio, nombre=identificador, identificador_acceso=identificador, rol=rol)
+        u.set_password('secreta')
+        u.save()
+        SesionToken.objects.create(token=token, usuario=u)
+        return u
+
+    def test_cambiar_pin_con_password_correcta(self):
+        resp = self.client.post('/api/auth/cambiar-pin/', {'password_actual': 'secreta', 'pin_nuevo': '9876'}, format='json')
+        self.assertEqual(resp.status_code, 200)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_pin('9876'))
+        self.assertTrue(RegistroAuditoria.objects.filter(accion='CAMBIAR_PIN').exists())
+
+    def test_cambiar_pin_desbloquea_el_pin(self):
+        self.admin.pin_bloqueado_hasta = timezone.now() + timedelta(minutes=1)
+        self.admin.save()
+        self.client.post('/api/auth/cambiar-pin/', {'password_actual': 'secreta', 'pin_nuevo': '9876'}, format='json')
+        self.admin.refresh_from_db()
+        self.assertFalse(self.admin.pin_esta_bloqueado())
+
+    def test_cambiar_pin_rechaza_password_incorrecta_sin_cerrar_sesion(self):
+        resp = self.client.post('/api/auth/cambiar-pin/', {'password_actual': 'mala', 'pin_nuevo': '9876'}, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_pin('1234'))
+
+    def test_cambiar_pin_valida_formato(self):
+        resp = self.client.post('/api/auth/cambiar-pin/', {'password_actual': 'secreta', 'pin_nuevo': '12a'}, format='json')
+        self.assertEqual(resp.status_code, 400)
+
+    def test_vendedor_no_puede_cambiar_pin(self):
+        self.crear_usuario('vend', Usuario.ROL_VENDEDOR, 'tok-vend')
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer tok-vend')
+        resp = self.client.post('/api/auth/cambiar-pin/', {'password_actual': 'secreta', 'pin_nuevo': '9876'}, format='json')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_cambiar_password_cierra_otras_sesiones(self):
+        SesionToken.objects.create(token='tok-otro-dispositivo', usuario=self.admin)
+        resp = self.client.post(
+            '/api/auth/cambiar-password/', {'password_actual': 'secreta', 'password_nueva': 'nueva123'}, format='json'
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password('nueva123'))
+        tokens = set(SesionToken.objects.filter(usuario=self.admin).values_list('token', flat=True))
+        self.assertEqual(tokens, {'tok-admin'})
+
+    def test_cambiar_password_valida_largo_y_que_sea_distinta(self):
+        corta = self.client.post(
+            '/api/auth/cambiar-password/', {'password_actual': 'secreta', 'password_nueva': '123'}, format='json'
+        )
+        igual = self.client.post(
+            '/api/auth/cambiar-password/', {'password_actual': 'secreta', 'password_nueva': 'secreta'}, format='json'
+        )
+        self.assertEqual(corta.status_code, 400)
+        self.assertEqual(igual.status_code, 400)
+
+    def test_cinco_fallos_bloquean_la_cuenta_y_cierran_sesion(self):
+        for _ in range(5):
+            resp = self.client.post(
+                '/api/auth/cambiar-password/', {'password_actual': 'mala', 'password_nueva': 'nueva123'}, format='json'
+            )
+        self.assertEqual(resp.status_code, 429)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.esta_bloqueado())
+        self.assertFalse(SesionToken.objects.filter(usuario=self.admin).exists())

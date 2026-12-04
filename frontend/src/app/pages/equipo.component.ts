@@ -3,11 +3,12 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { UsuarioEquipo } from '../core/models';
+import { EditarPerfilModalComponent } from '../shared/editar-perfil-modal.component';
 
 @Component({
   selector: 'app-equipo',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, EditarPerfilModalComponent],
   template: `
     @if (agregando()) {
       <!-- Pantalla 15: Agregar vendedor -->
@@ -113,7 +114,14 @@ import { UsuarioEquipo } from '../core/models';
                   </td>
                   <td>
                     @if (u.id === auth.usuario()?.id) {
-                      <span class="text-muted small">Tú</span>
+                      <button
+                        type="button"
+                        class="btn btn-link text-vf-primary text-decoration-none p-0 small fw-medium"
+                        (click)="editandoPerfil.set(true)"
+                      >
+                        <i class="bi bi-pencil me-1"></i>Editar perfil
+                      </button>
+                      <span class="text-muted small ms-2">(Tú)</span>
                     } @else if (u.activo) {
                       <button
                         type="button"
@@ -132,6 +140,10 @@ import { UsuarioEquipo } from '../core/models';
           </table>
         </div>
       </div>
+    }
+
+    @if (editandoPerfil()) {
+      <app-editar-perfil-modal (cerrado)="editandoPerfil.set(false)" />
     }
 
     @if (usuarioABajar()) {
@@ -166,6 +178,7 @@ export class EquipoComponent implements OnInit {
   usuarios = signal<UsuarioEquipo[]>([]);
   agregando = signal(false);
   usuarioABajar = signal<UsuarioEquipo | null>(null);
+  editandoPerfil = signal(false);
   errorMsg = signal('');
 
   form = {
