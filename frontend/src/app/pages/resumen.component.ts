@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { ClpPipe } from '../core/clp.pipe';
+import { fechaLocal } from '../core/fechas';
 import { ResumenNegocio } from '../core/models';
 import { PinModalComponent } from '../shared/pin-modal.component';
 
@@ -202,7 +203,7 @@ export class ResumenComponent implements OnInit {
     private auth: AuthService,
     private router: Router
   ) {
-    const hoyStr = new Date().toISOString().slice(0, 10);
+    const hoyStr = fechaLocal();
     this.desde = hoyStr;
     this.hasta = hoyStr;
   }
@@ -242,15 +243,15 @@ export class ResumenComponent implements OnInit {
 
   exportarExcel() {
     const hoy = new Date();
-    let dDesde = hoy.toISOString().slice(0, 10);
+    let dDesde = fechaLocal(hoy);
     let dHasta = dDesde;
     if (this.periodo() === 'semana') {
       const diff = (hoy.getDay() + 6) % 7;
       const lun = new Date(hoy);
       lun.setDate(hoy.getDate() - diff);
-      dDesde = lun.toISOString().slice(0, 10);
+      dDesde = fechaLocal(lun);
     } else if (this.periodo() === 'mes') {
-      dDesde = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0, 10);
+      dDesde = fechaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
     } else if (this.periodo() === 'rango') {
       dDesde = this.desde;
       dHasta = this.hasta;
