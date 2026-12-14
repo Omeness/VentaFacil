@@ -2,6 +2,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { ClpPipe } from '../core/clp.pipe';
+import { fechaLocal } from '../core/fechas';
 import { MedioPago, UsuarioEquipo, Venta } from '../core/models';
 
 @Component({
@@ -136,8 +137,8 @@ export class HistorialComponent implements OnInit {
   constructor(private api: ApiService) {
     const hoy = new Date();
     const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-    this.desde = inicioMes.toISOString().slice(0, 10);
-    this.hasta = hoy.toISOString().slice(0, 10);
+    this.desde = fechaLocal(inicioMes);
+    this.hasta = fechaLocal(hoy);
   }
 
   ngOnInit() {
