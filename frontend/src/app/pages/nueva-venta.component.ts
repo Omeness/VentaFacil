@@ -227,6 +227,9 @@ interface GrupoProductos {
       cursor: pointer;
       user-select: none;
       transition: border-color 0.12s ease;
+      min-width: 0;
+      /* Un nombre largo sin espacios no debe ensanchar la pantalla en el celular */
+      overflow-wrap: anywhere;
     }
     .prod-card.selected {
       border: 1.5px solid var(--vf-primary);
